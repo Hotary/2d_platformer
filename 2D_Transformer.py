@@ -4,6 +4,8 @@ import math
 import random
 from enum import Enum
 from typing import Dict, Any, Callable
+# Use it for forward declaration classes
+from __future__ import annotations
 
 # Инициализация Pygame
 pygame.init()
@@ -29,11 +31,11 @@ WATER_BLUE = (65, 105, 225)
 GRASS_GREEN = (100, 200, 100)
 METAL_GRAY = (150, 150, 150)
 LAVA_RED = (255, 100, 0)
+TRANSPARENT = (0, 0, 0, 0)
 
 # Увеличим размер уровня
 LEVEL_WIDTH = 4000
 LEVEL_HEIGHT = 1000
-
 
 # Enum для материалов
 class MaterialType(Enum):
@@ -49,9 +51,8 @@ class MaterialType(Enum):
     LAVA = "lava"
     AIR = "air"
 
-
-# Класс для свойств материала
-class MaterialProperties:
+# Класс для материала
+class Material:
     def __init__(self, friction: float, bounce: float, color: tuple,
                  gravity_multiplier: float = 1.0, speed_multiplier: float = 1.0,
                  jump_multiplier: float = 1.0, damage: int = 0):
@@ -62,96 +63,191 @@ class MaterialProperties:
         self.speed_multiplier = speed_multiplier
         self.jump_multiplier = jump_multiplier
         self.damage = damage
+        
+    def getType(self):
+        return self._type
 
-
-# Реестр материалов
-class MaterialRegistry:
+    def draw(self, screen, x: int, y: int, width: int, height: int):
+        pass
+    
+    def applyEffects(self, player: Player):
+        pass
+    
+    def applyFriction(self, player: Player):
+        # СТАНДАРТНОЕ ТРЕНИЕ
+        player.vel_x *= self.friction
+    
+class NormalMaterial(Material):
     def __init__(self):
-        self._materials: Dict[MaterialType, MaterialProperties] = {}
-        self._texture_drawers: Dict[MaterialType, Callable] = {}
-        self._initialize_materials()
-
-    def _initialize_materials(self):
-        """Инициализация всех материалов с более заметными значениями"""
-        self._materials = {
-            MaterialType.NORMAL: MaterialProperties(0.85, 0.0, GREEN),
-            MaterialType.ICE: MaterialProperties(0.98, 0.05, ICE_BLUE, speed_multiplier=1.2),
-            MaterialType.SAND: MaterialProperties(0.4, 0.0, SAND_YELLOW, speed_multiplier=0.6),
-            MaterialType.RUBBER: MaterialProperties(0.6, 0.8, RUBBER_DARK, jump_multiplier=1.1),
-            MaterialType.GEL: MaterialProperties(0.7, 0.2, GEL_PURPLE, gravity_multiplier=0.8, jump_multiplier=0.7),
-            MaterialType.MUD: MaterialProperties(0.3, 0.0, MUD_BROWN, speed_multiplier=0.5, jump_multiplier=0.6),
-            MaterialType.WATER: MaterialProperties(0.8, 0.0, WATER_BLUE, gravity_multiplier=0.4, speed_multiplier=0.7),
-            MaterialType.GRASS: MaterialProperties(0.8, 0.2, GRASS_GREEN),
-            MaterialType.METAL: MaterialProperties(0.75, 0.1, METAL_GRAY),
-            MaterialType.LAVA: MaterialProperties(0.9, 0.0, LAVA_RED, damage=15),
-            MaterialType.AIR: MaterialProperties(1.0, 0.0, (0, 0, 0, 0))
-        }
-
-        # Регистрация функций отрисовки текстур
-        self._texture_drawers = {
-            MaterialType.ICE: self._draw_ice_texture,
-            MaterialType.SAND: self._draw_sand_texture,
-            MaterialType.RUBBER: self._draw_rubber_texture,
-            MaterialType.GEL: self._draw_gel_texture,
-            MaterialType.MUD: self._draw_mud_texture,
-            MaterialType.GRASS: self._draw_grass_texture,
-            MaterialType.METAL: self._draw_metal_texture,
-            MaterialType.LAVA: self._draw_lava_texture
-        }
-
-    def get_properties(self, material_type: MaterialType) -> MaterialProperties:
-        """Получить свойства материала"""
-        return self._materials.get(material_type, self._materials[MaterialType.NORMAL])
-
-    def draw_texture(self, material_type: MaterialType, screen, x: int, y: int, width: int, height: int):
-        """Отрисовать текстуру материала"""
-        drawer = self._texture_drawers.get(material_type)
-        if drawer:
-            drawer(screen, x, y, width, height)
-
-    # Методы отрисовки текстур
-    def _draw_ice_texture(self, screen, x: int, y: int, width: int, height: int):
+        super().__init__(0.85, 0.0, GREEN)
+        self._type = MaterialType.NORMAL
+        
+class IceMaterial(Material):
+    def __init__(self):
+        super().__init__(0.98, 0.05, ICE_BLUE, speed_multiplier=1.2)
+        self._type = MaterialType.ICE
+        
+    def draw(self, screen, x: int, y: int, width: int, height: int):
         for i in range(5):
             size = random.randint(5, 15)
             x_pos = x + random.randint(5, width - 5)
             y_pos = y + random.randint(5, height - 5)
             pygame.draw.circle(screen, (255, 255, 255), (x_pos, y_pos), size, 1)
 
-    def _draw_sand_texture(self, screen, x: int, y: int, width: int, height: int):
+    def applyEffects(self, player: Player):
+        # ЛЕД: дополнительная инерция при движении
+        if player.on_ground and abs(player.vel_x) > 2:
+            keys = pygame.key.get_pressed()
+            if (keys[pygame.K_LEFT] or keys[pygame.K_a]) and player.vel_x > 0:
+                player.vel_x -= 0.2
+            elif (keys[pygame.K_RIGHT] or keys[pygame.K_d]) and player.vel_x < 0:
+                player.vel_x += 0.2
+
+    def applyFriction(self, player: Player):
+        # ЛЕД: очень низкое трение + инерционное скольжение
+        player.vel_x *= self.friction
+
+        # Медленная остановка на льду
+        if abs(player.vel_x) < player.min_velocity:
+            player.vel_x = 0
+        
+class SandMaterial(Material):
+    def __init__(self):
+        super().__init__(0.4, 0.0, SAND_YELLOW, speed_multiplier=0.6)
+        self._type = MaterialType.SAND
+
+    def draw(self, screen, x: int, y: int, width: int, height: int):
         for i in range(10):
             size = random.randint(2, 5)
             x_pos = x + random.randint(2, width - 2)
             y_pos = y + random.randint(2, height - 2)
             pygame.draw.circle(screen, (200, 180, 100), (x_pos, y_pos), size)
-
-    def _draw_rubber_texture(self, screen, x: int, y: int, width: int, height: int):
+            
+    def applyEffects(self, player: Player):
+        # Дополнительное визуальное замедление (уже в трении)
+        pass
+        
+class RubberMaterial(Material):
+    def __init__(self):
+        super().__init__(0.6, 0.8, RUBBER_DARK, jump_multiplier=1.1)
+        self._type = MaterialType.RUBBER
+        
+    def draw(self, screen, x: int, y: int, width: int, height: int):
         for i in range(3):
             pygame.draw.line(screen, (30, 30, 30),
                              (x + 10, y + i * 15),
                              (x + width - 10, y + i * 15), 3)
 
-    def _draw_gel_texture(self, screen, x: int, y: int, width: int, height: int):
+    def applyEffects(self, player: Player):
+        # Отскок от резины
+        if player.on_ground and player.vel_y > 3:
+            bounce_power = min(player.vel_y * 0.8, 10)
+            player.vel_y = -bounce_power
+            player.jumping = True
+            player.on_ground = False
+        
+class GelMaterial(Material):
+    def __init__(self):
+        super().__init__(0.7, 0.2, GEL_PURPLE, gravity_multiplier=0.8, jump_multiplier=0.7)
+        self._type = MaterialType.GEL
+        
+    def draw(self, screen, x: int, y: int, width: int, height: int):
         for i in range(8):
             size = random.randint(3, 8)
             x_pos = x + random.randint(5, width - 5)
             y_pos = y + random.randint(5, height - 5)
             pygame.draw.circle(screen, (200, 120, 220), (x_pos, y_pos), size)
+            
+    def applyEffects(self, player: Player):
+        """Эффект геля - постепенное погружение при стоянии"""
+        if player.on_gel and player.on_ground:
+            # Стоим на геле - увеличиваем погружение
+            if abs(player.vel_x) < 0.5:  # Практически не двигаемся
+                player.gel_immersion += 1
 
-    def _draw_mud_texture(self, screen, x: int, y: int, width: int, height: int):
+                # Ограничиваем максимальное погружение (2 секунды до полного погружения)
+                if player.gel_immersion > 120:  # 120 кадров = 2 секунды
+                    player.gel_immersion = 120
+                    # Полное погружение - смерть
+                    player.health = 0
+
+                # Визуальная обратная связь
+                if player.gel_immersion % 20 == 0:
+                    player.color = (random.randint(150, 200),
+                                  random.randint(80, 120),
+                                  random.randint(180, 220))
+            else:
+                # Двигаемся - медленно уменьшаем погружение
+                if player.gel_immersion > 0:
+                    player.gel_immersion -= 2
+        else:
+            # Не на геле - сбрасываем погружение
+            if player.gel_immersion > 0:
+                player.gel_immersion -= 3
+            player.color = BLUE
+
+        # Ограничиваем погружение
+        player.gel_immersion = max(0, min(120, player.gel_immersion))
+    
+    def applyFriction(self, player: Player):
+        # ГЕЛЬ: трение зависит от глубины погружения
+        immersion_factor = player.gel_immersion / 120.0  # 0-1
+        gel_friction = 0.9 - (immersion_factor * 0.4)  # От 0.9 до 0.5
+        player.vel_x *= gel_friction
+        
+class MudMaterial(Material):
+    def __init__(self):
+        super().__init__(0.3, 0.0, MUD_BROWN, speed_multiplier=0.5, jump_multiplier=0.6)
+        self._type = MaterialType.MUD
+        
+    def draw(self, screen, x: int, y: int, width: int, height: int):
         for i in range(15):
             size = random.randint(1, 3)
             x_pos = x + random.randint(2, width - 2)
             y_pos = y + random.randint(2, height - 2)
             pygame.draw.circle(screen, (80, 50, 20), (x_pos, y_pos), size)
+            
+    def applyEffects(self, player: Player):
+        # ГРЯЗЬ: уменьшаем силу прыжка только когда находимся на грязи
+        # TODO: Скорее всего player.current_material == MaterialType.MUD лишний. Рассмотреть!
+        if player.on_ground and player.current_material_type == MaterialType.MUD:
+            player.jump_power = 8  # Сниженная высота прыжка в грязи
+        
+class WaterMaterial(Material):
+    def __init__(self):
+        super().__init__(0.8, 0.0, WATER_BLUE, gravity_multiplier=0.4, speed_multiplier=0.7)
+        self._type = MaterialType.WATER
+        
+    def applyEffects(self, player: Player):
+        if player.in_fluid:
+            player.water_timer += 1
 
-    def _draw_grass_texture(self, screen, x: int, y: int, width: int, height: int):
+            # Плавучесть в воде
+            water_buoyancy = 0.4
+            player.vel_y -= water_buoyancy
+
+            if player.water_timer >= 600:
+                player.health -= 5
+                player.water_timer = 580
+        
+class GrassMaterial(Material):
+    def __init__(self):
+        super().__init__(0.8, 0.2, GRASS_GREEN)
+        self._type = MaterialType.GRASS
+    
+    def draw(self, screen, x: int, y: int, width: int, height: int):
         for i in range(0, width, 10):
             blade_height = random.randint(5, 12)
             pygame.draw.line(screen, (80, 160, 80),
                              (x + i, y + height),
                              (x + i, y + height - blade_height), 2)
+        
+class MetalMaterial(Material):
+    def __init__(self):
+        super().__init__(0.75, 0.1, METAL_GRAY)
+        self._type = MaterialType.METAL
 
-    def _draw_metal_texture(self, screen, x: int, y: int, width: int, height: int):
+    def draw(self, screen, x: int, y: int, width: int, height: int):
         for i in range(0, width, 15):
             pygame.draw.line(screen, (100, 100, 100),
                              (x + i, y),
@@ -160,8 +256,13 @@ class MaterialRegistry:
             pygame.draw.line(screen, (100, 100, 100),
                              (x, y + i),
                              (x + width, y + i), 1)
-
-    def _draw_lava_texture(self, screen, x: int, y: int, width: int, height: int):
+        
+class LavaMaterial(Material):
+    def __init__(self):
+        super().__init__(0.9, 0.0, LAVA_RED, damage=15)
+        self._type = MaterialType.LAVA
+        
+    def draw(self, screen, x: int, y: int, width: int, height: int):
         for i in range(5):
             bubble_size = random.randint(3, 8)
             bubble_x = x + random.randint(5, width - 5)
@@ -169,7 +270,45 @@ class MaterialRegistry:
             pulse = math.sin(pygame.time.get_ticks() * 0.01 + i) * 0.5 + 0.5
             current_size = int(bubble_size * pulse)
             pygame.draw.circle(screen, (255, 200, 100), (bubble_x, bubble_y), current_size)
+            
+    def applyEffects(self, player: Player):
+        player.lava_damage_timer += 1
+        if player.lava_damage_timer >= 30:
+            player.health -= self.damage
+            player.vel_y = -12
+            player.lava_damage_timer = 0
+        
+class AirMaterial(Material):
+    def __init__(self):
+        super().__init__(1.0, 0.0, TRANSPARENT)
+        self._type = MaterialType.AIR
 
+# Реестр материалов
+class MaterialRegistry:
+    def __init__(self):
+        self._materials: Dict[MaterialType, Material] = {}
+        self._initialize_materials()
+
+    def _initialize_materials(self):
+        """Инициализация всех материалов с более заметными значениями"""
+        def materialInit(material: Material):
+            self._materials[material.getType()] = material
+        
+        materialInit(NormalMaterial())
+        materialInit(IceMaterial())
+        materialInit(SandMaterial())
+        materialInit(RubberMaterial())
+        materialInit(GelMaterial())
+        materialInit(MudMaterial())
+        materialInit(WaterMaterial())
+        materialInit(GrassMaterial())
+        materialInit(MetalMaterial())
+        materialInit(LavaMaterial())
+        materialInit(AirMaterial())
+
+    def material(self, material_type: MaterialType) -> Material:
+        """Получить свойства материала"""
+        return self._materials.get(material_type, self._materials[MaterialType.NORMAL])
 
 # Глобальный реестр материалов
 material_registry = MaterialRegistry()
@@ -192,7 +331,7 @@ class Player:
         self.base_gravity = 0.5
         self.air_resistance = 0.95
         self.color = BLUE
-        self.current_material = MaterialType.AIR
+        self.current_material_type = MaterialType.AIR
         self.water_timer = 0
         self.lava_damage_timer = 0
         self.gel_immersion = 0
@@ -200,27 +339,16 @@ class Player:
         self.health = 100
         self.min_velocity = 0.1
         self.in_fluid = False
-
-        # Эффекты материалов
-        self._material_effects = {
-            MaterialType.WATER: self._apply_water_effect,
-            MaterialType.LAVA: self._apply_lava_effect,
-            MaterialType.SAND: self._apply_sand_effect,
-            MaterialType.MUD: self._apply_mud_effect,
-            MaterialType.GEL: self._apply_gel_effect,
-            MaterialType.RUBBER: self._apply_rubber_effect,
-            MaterialType.ICE: self._apply_ice_effect
-        }
-
+        
     def update(self, platforms):
         # Получаем свойства текущего материала
-        material_props = material_registry.get_properties(self.current_material)
+        material = material_registry.material(self.current_material_type)
 
         # Применяем гравитацию с учетом материала
-        self.vel_y += self.base_gravity * material_props.gravity_multiplier
+        self.vel_y += self.base_gravity * material.gravity_multiplier
 
         # Сопротивление воды
-        if self.current_material == MaterialType.WATER:
+        if self.current_material_type == MaterialType.WATER:
             self.vel_x *= 0.85
             self.vel_y *= 0.9
 
@@ -234,14 +362,14 @@ class Player:
 
         # Сброс флагов
         self.on_ground = False
-        self.current_material = MaterialType.AIR
+        self.current_material_type = MaterialType.AIR
         self.on_gel = False
         self.in_fluid = False
 
         # Проверка столкновений с платформами
         for platform in platforms:
             if self._check_collision(platform):
-                self.current_material = platform.material_type
+                self.current_material_type = platform.material_type
 
                 # ОСОБАЯ ЛОГИКА ДЛЯ ВОДЫ
                 if platform.material_type == MaterialType.WATER:
@@ -259,68 +387,31 @@ class Player:
         if self.in_fluid and not any(platform.material_type == MaterialType.WATER
                                      and self._check_collision(platform) for platform in platforms):
             self.in_fluid = False
-            self.current_material = MaterialType.AIR
+            self.current_material_type = MaterialType.AIR
 
         # ВОССТАНОВЛЕНИЕ СИЛЫ ПРЫЖКА ПРИ ВЫХОДЕ ИЗ ГРЯЗИ
-        if self.current_material != MaterialType.MUD:
+        if self.current_material_type != MaterialType.MUD:
             self.jump_power = self.base_jump_power
 
         # Применение специальных эффектов материалов ДО трения
-        self._apply_material_effects()
+        material.applyEffects(self)
 
         # ПРИМЕНЕНИЕ ТРЕНИЯ С УЧЕТОМ МАТЕРИАЛА
-        self._apply_material_friction(material_props)
+        if self.on_ground:
+            material.applyFriction(self)
+        else:
+            self.vel_x *= self.air_resistance
+            
 
         # СБРОС ТАЙМЕРОВ КОГДА НЕ В ВОДЕ/ЛАВЕ/ГЕЛЕ
-        if self.current_material != MaterialType.WATER:
+        if self.current_material_type != MaterialType.WATER:
             self.water_timer = 0
-        if self.current_material != MaterialType.LAVA:
+        if self.current_material_type != MaterialType.LAVA:
             self.lava_damage_timer = 0
 
         # Ограничение выхода за границы уровня
         self.x = max(0, min(self.x, LEVEL_WIDTH - self.width))
         self.y = max(0, min(self.y, LEVEL_HEIGHT - self.height))
-
-    def _apply_material_friction(self, material_props):
-        """Применение трения с учетом особенностей материалов"""
-        if not self.on_ground:
-            self.vel_x *= self.air_resistance
-            return
-
-        # ОСОБЫЕ СЛУЧАИ ДЛЯ КОНКРЕТНЫХ МАТЕРИАЛОВ
-        if self.current_material == MaterialType.ICE:
-            # ЛЕД: очень низкое трение + инерционное скольжение
-            ice_friction = 0.98
-            self.vel_x *= ice_friction
-
-            # Медленная остановка на льду
-            if abs(self.vel_x) < self.min_velocity:
-                self.vel_x = 0
-
-        elif self.current_material == MaterialType.GEL:
-            # ГЕЛЬ: трение зависит от глубины погружения
-            immersion_factor = self.gel_immersion / 120.0  # 0-1
-            gel_friction = 0.9 - (immersion_factor * 0.4)  # От 0.9 до 0.5
-            self.vel_x *= gel_friction
-
-        elif self.current_material == MaterialType.SAND:
-            # ПЕСОК: высокое трение + дополнительное замедление
-            sand_friction = 0.4
-            self.vel_x *= sand_friction
-
-        elif self.current_material == MaterialType.MUD:
-            # ГРЯЗЬ: очень высокое трение
-            mud_friction = 0.3
-            self.vel_x *= mud_friction
-
-        elif self.current_material == MaterialType.RUBBER:
-            # РЕЗИНА: умеренное трение
-            rubber_friction = 0.6
-            self.vel_x *= rubber_friction
-
-        else:
-            # СТАНДАРТНОЕ ТРЕНИЕ
-            self.vel_x *= material_props.friction
 
     def _check_collision(self, platform) -> bool:
         return (self.x < platform.x + platform.width and
@@ -387,100 +478,17 @@ class Player:
                     self.on_ground = True
                     self.jumping = False
 
-    def _apply_material_effects(self):
-        """Применение специальных эффектов материалов"""
-        effect = self._material_effects.get(self.current_material)
-        if effect:
-            effect()
-
-    def _apply_water_effect(self):
-        if self.in_fluid:
-            self.water_timer += 1
-
-            # Плавучесть в воде
-            water_buoyancy = 0.4
-            self.vel_y -= water_buoyancy
-
-            if self.water_timer >= 600:
-                self.health -= 5
-                self.water_timer = 580
-
-    def _apply_lava_effect(self):
-        self.lava_damage_timer += 1
-        if self.lava_damage_timer >= 30:
-            material_props = material_registry.get_properties(self.current_material)
-            self.health -= material_props.damage
-            self.vel_y = -12
-            self.lava_damage_timer = 0
-
-    def _apply_sand_effect(self):
-        # Дополнительное визуальное замедление (уже в трении)
-        pass
-
-    def _apply_mud_effect(self):
-        # ГРЯЗЬ: уменьшаем силу прыжка только когда находимся на грязи
-        if self.on_ground and self.current_material == MaterialType.MUD:
-            self.jump_power = 8  # Сниженная высота прыжка в грязи
-
-    def _apply_gel_effect(self):
-        """Эффект геля - постепенное погружение при стоянии"""
-        if self.on_gel and self.on_ground:
-            # Стоим на геле - увеличиваем погружение
-            if abs(self.vel_x) < 0.5:  # Практически не двигаемся
-                self.gel_immersion += 1
-
-                # Ограничиваем максимальное погружение (2 секунды до полного погружения)
-                if self.gel_immersion > 120:  # 120 кадров = 2 секунды
-                    self.gel_immersion = 120
-                    # Полное погружение - смерть
-                    self.health = 0
-
-                # Визуальная обратная связь
-                if self.gel_immersion % 20 == 0:
-                    self.color = (random.randint(150, 200),
-                                  random.randint(80, 120),
-                                  random.randint(180, 220))
-            else:
-                # Двигаемся - медленно уменьшаем погружение
-                if self.gel_immersion > 0:
-                    self.gel_immersion -= 2
-        else:
-            # Не на геле - сбрасываем погружение
-            if self.gel_immersion > 0:
-                self.gel_immersion -= 3
-            self.color = BLUE
-
-        # Ограничиваем погружение
-        self.gel_immersion = max(0, min(120, self.gel_immersion))
-
-    def _apply_rubber_effect(self):
-        # Отскок от резины
-        if self.on_ground and self.vel_y > 3:
-            bounce_power = min(self.vel_y * 0.8, 10)
-            self.vel_y = -bounce_power
-            self.jumping = True
-            self.on_ground = False
-
-    def _apply_ice_effect(self):
-        # ЛЕД: дополнительная инерция при движении
-        if self.on_ground and abs(self.vel_x) > 2:
-            keys = pygame.key.get_pressed()
-            if (keys[pygame.K_LEFT] or keys[pygame.K_a]) and self.vel_x > 0:
-                self.vel_x -= 0.2
-            elif (keys[pygame.K_RIGHT] or keys[pygame.K_d]) and self.vel_x < 0:
-                self.vel_x += 0.2
-
     def jump(self):
         if self.on_ground and not self.jumping:
-            material_props = material_registry.get_properties(self.current_material)
+            material_props = material_registry.material(self.current_material_type)
             jump_force = self.jump_power * material_props.jump_multiplier
 
             # Особые случаи прыжка
-            if self.current_material == MaterialType.GEL:
+            if self.current_material_type == MaterialType.GEL:
                 # В геле прыжок сложнее из-за вязкости
                 immersion_factor = self.gel_immersion / 120.0
                 jump_force *= (0.8 - immersion_factor * 0.3)  # От 0.8 до 0.5
-            elif self.current_material == MaterialType.ICE:
+            elif self.current_material_type == MaterialType.ICE:
                 if abs(self.vel_x) > 3:
                     jump_force *= 1.1
 
@@ -496,7 +504,7 @@ class Player:
             MaterialType.ICE: (180, 220, 255),
             MaterialType.GEL: self.color,
         }
-        color = color_map.get(self.current_material, BLUE)
+        color = color_map.get(self.current_material_type, BLUE)
 
         # Визуальный эффект погружения в гель
         draw_height = self.height
@@ -514,7 +522,7 @@ class Player:
         pygame.draw.rect(screen, color, rect)
 
         # Дополнительные визуальные эффекты
-        if self.current_material == MaterialType.ICE:
+        if self.current_material_type == MaterialType.ICE:
             shine_rect = pygame.Rect(self.x - camera_x + 5, self.y - camera_y + 5, 8, 8)
             pygame.draw.ellipse(screen, (255, 255, 255, 150), shine_rect)
 
@@ -573,30 +581,36 @@ class Platform:
         self.width = width
         self.height = height
         self.material_type = material_type
-        self.properties = material_registry.get_properties(material_type)
+        self.material = material_registry.material(material_type)
+        # Особое отображение для воды
+        if self.material_type == MaterialType.WATER:
+            self.drawer = self.waterDraw
+        else:
+            self.drawer = self.normalDraw
+        
+    def normalDraw(self, screen_x, screen_y):
+        pygame.draw.rect(screen, self.material.color,
+                             (screen_x, screen_y, self.width, self.height))
+        
+    def waterDraw(self, screen_x, screen_y):
+        water_surface = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        water_surface.fill(self.material.color)
+        screen.blit(water_surface, (screen_x, screen_y))
+
+        # Анимация волн
+        for i in range(0, self.width, 20):
+            wave_y = math.sin(pygame.time.get_ticks() * 0.01 + i * 0.1) * 3
+            pygame.draw.arc(screen, (100, 150, 255),
+                            [screen_x + i - 10, screen_y + wave_y, 20, 10],
+                            0, math.pi, 2)
 
     def draw(self, screen, camera_x, camera_y):
         screen_x = self.x - camera_x
         screen_y = self.y - camera_y
-
-        # Особое отображение для воды
-        if self.material_type == MaterialType.WATER:
-            water_surface = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
-            water_surface.fill(self.properties.color)
-            screen.blit(water_surface, (screen_x, screen_y))
-
-            # Анимация волн
-            for i in range(0, self.width, 20):
-                wave_y = math.sin(pygame.time.get_ticks() * 0.01 + i * 0.1) * 3
-                pygame.draw.arc(screen, (100, 150, 255),
-                                [screen_x + i - 10, screen_y + wave_y, 20, 10],
-                                0, math.pi, 2)
-        else:
-            pygame.draw.rect(screen, self.properties.color,
-                             (screen_x, screen_y, self.width, self.height))
-
+        
+        self.drawer(screen_x, screen_y)
         # Отрисовка текстуры
-        material_registry.draw_texture(self.material_type, screen, screen_x, screen_y, self.width, self.height)
+        self.material.draw(screen, screen_x, screen_y, self.width, self.height)
 
 
 class Camera:
@@ -728,7 +742,7 @@ while running:
     player.draw(screen, camera.x, camera.y)
 
     # Интерфейс
-    material_text = font.render(f"Материал: {material_names[player.current_material]}", True, WHITE)
+    material_text = font.render(f"Материал: {material_names[player.current_material_type]}", True, WHITE)
     health_text = font.render(f"Здоровье: {player.health}", True, WHITE)
     instructions = font.render("Управление: стрелки/A-D для движения, пробел для прыжка", True, WHITE)
 
